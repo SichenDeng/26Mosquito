@@ -25,21 +25,21 @@ IMAGENET_MEAN = [0.485, 0.456, 0.406]
 IMAGENET_STD = [0.229, 0.224, 0.225]
 
 
-def build_transforms(train):
+def build_transforms(train, input_size=INPUT_SIZE):
     if train:
         # Augmentation = random changes that don't change the species, so the model sees
         # more variety. Flips are safe (orientation means nothing here); horizontal + vertical
         # flip together = 180 degree rotation. Color changes are kept mild so the white
         # scale patterns are not washed out.
         return transforms.Compose([
-            transforms.Resize(INPUT_SIZE),
+            transforms.Resize(tuple(input_size)),
             transforms.RandomHorizontalFlip(),
             transforms.RandomVerticalFlip(),
             transforms.ColorJitter(brightness=0.2, contrast=0.2),
             transforms.ToTensor(),
             transforms.Normalize(IMAGENET_MEAN, IMAGENET_STD),
         ])
-    return eval_transform(INPUT_SIZE, IMAGENET_MEAN, IMAGENET_STD)
+    return eval_transform(input_size, IMAGENET_MEAN, IMAGENET_STD)
 
 
 def eval_transform(input_size, mean, std):

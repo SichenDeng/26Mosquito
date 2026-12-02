@@ -34,27 +34,52 @@ def get_device():
     return torch.device("cpu")
 
 
-def build_model():
-    # Load ResNet-50 with weights learned on ImageNet (1.2M photos, 1000 classes).
-    # Its early layers already detect edges, textures, patterns -- useful for mosquitoes too.
-    model = models.resnet50(weights=models.ResNet50_Weights.IMAGENET1K_V2)
-    # Replace the last layer (2048 features -> 1000 ImageNet classes) with 2048 -> 2 classes.
-    model.fc = nn.Linear(model.fc.in_features, len(CLASSES))
-    return model
+# Pretrained backbones to compare. The third entry is the attribute holding the classifier
+# head, which is what gets replaced and what stays trainable while the backbone is frozen.
+# ResNet-50 is the 2015 baseline; EfficientNet-V2 and ConvNeXt are the newer families our
+# collaborators suggested, and both still run on a Raspberry Pi (a ViT would not).
+ARCHITECTURES = {
+    "resnet50": (models.resnet50, models.ResNet50_Weights.IMAGENET1K_V2, "fc"),
+    "efficientnet_v2_s": (models.efficientnet_v2_s,
+                          models.EfficientNet_V2_S_Weights.IMAGENET1K_V1, "classifier"),
+    "convnext_tiny": (models.convnext_tiny,
+                      models.ConvNeXt_Tiny_Weights.IMAGENET1K_V1, "classifier"),
+}
+
+
+def replace_head(model, head_name, n_classes):
+    """Swap the final Linear (1000 ImageNet classes) for one with our number of classes."""
+    head = getattr(model, head_name)
+    if isinstance(head, nn.Linear):
+        setattr(model, head_name, nn.Linear(head.in_features, n_classes))
+    else:  # a Sequential ending in the Linear (efficientnet, convnext)
+        head[-1] = nn.Linear(head[-1].in_features, n_classes)
+
+
+def build_model(arch="resnet50", pretrained=True):
+    """Backbone pretrained on ImageNet (1.2M photos): its early layers already detect edges,
+    textures and patterns, which transfers to mosquitoes."""
+    builder, weights, head_name = ARCHITECTURES[arch]
+    model = builder(weights=weights if pretrained else None)
+    replace_head(model, head_name, len(CLASSES))
+    return model, head_name
 
 
 def load_checkpoint(path, device):
     """Rebuild the model from a best.pt saved by this script. Returns (model, checkpoint dict)."""
     checkpoint = torch.load(path, map_location=device)
-    model = models.resnet50(weights=None)  # no need to download ImageNet weights: we load our own
-    model.fc = nn.Linear(model.fc.in_features, len(checkpoint["classes"]))
+    # Checkpoints written before several architectures were supported have no "arch" key.
+    arch = checkpoint.get("arch", "resnet50")
+    builder, _, head_name = ARCHITECTURES[arch]
+    model = builder(weights=None)  # no need to download ImageNet weights: we load our own
+    replace_head(model, head_name, len(checkpoint["classes"]))
     model.load_state_dict(checkpoint["model_state"])
     return model.to(device).eval(), checkpoint
 
 
-def set_backbone_trainable(model, trainable):
+def set_backbone_trainable(model, trainable, head_name="fc"):
     for name, param in model.named_parameters():
-        if not name.startswith("fc."):
+        if not name.startswith(head_name + "."):
             param.requires_grad = trainable
 
 
@@ -92,29 +117,40 @@ def main():
     parser.add_argument("--seed", type=int, default=42)
     parser.add_argument("--image-dir", default="data/processed/ong2021_800",
                         help="image folder relative to this script; data/processed/ong2021_800_masked = mosquito only")
+    parser.add_argument("--arch", default="resnet50", choices=sorted(ARCHITECTURES),
+                        help="backbone to compare; everything else stays the same")
+    parser.add_argument("--input-size", type=int, nargs=2, default=list(INPUT_SIZE),
+                        metavar=("H", "W"), help="use 384 384 for the square crops")
+    parser.add_argument("--tag", default="", help="suffix on the run folder, e.g. convnext_crops")
     args = parser.parse_args()
 
     random.seed(args.seed)
     torch.manual_seed(args.seed)
     device = get_device()
-    run_dir = ROOT / "runs" / datetime.now().strftime("%Y%m%d_%H%M%S")
+    input_size = tuple(args.input_size)
+    stamp = datetime.now().strftime("%Y%m%d_%H%M%S") + (f"_{args.tag}" if args.tag else "")
+    run_dir = ROOT / "runs" / stamp
     run_dir.mkdir(parents=True)
-    print(f"device: {device} | images: {args.image_dir} | saving to {run_dir}")
+    print(f"device: {device} | arch: {args.arch} | input: {input_size} | "
+          f"images: {args.image_dir} | saving to {run_dir}")
 
     image_dir = ROOT / args.image_dir
-    train_loader = DataLoader(MosquitoDataset("train", build_transforms(train=True), image_dir),
-                              batch_size=args.batch_size, shuffle=True, num_workers=args.num_workers)
-    val_loader = DataLoader(MosquitoDataset("val", build_transforms(train=False), image_dir),
-                            batch_size=args.batch_size, shuffle=False, num_workers=args.num_workers)
+    train_loader = DataLoader(
+        MosquitoDataset("train", build_transforms(train=True, input_size=input_size), image_dir),
+        batch_size=args.batch_size, shuffle=True, num_workers=args.num_workers)
+    val_loader = DataLoader(
+        MosquitoDataset("val", build_transforms(train=False, input_size=input_size), image_dir),
+        batch_size=args.batch_size, shuffle=False, num_workers=args.num_workers)
 
-    model = build_model().to(device)
+    model, head_name = build_model(args.arch)
+    model = model.to(device)
     criterion = nn.CrossEntropyLoss()
 
     stages = [("head", args.epochs_head, args.lr_head, False),
               ("finetune", args.epochs_finetune, args.lr_finetune, True)]
     best_val_loss, history, epoch = float("inf"), [], 0
     for stage, n_epochs, lr, backbone_trainable in stages:
-        set_backbone_trainable(model, backbone_trainable)
+        set_backbone_trainable(model, backbone_trainable, head_name)
         # Only parameters with requires_grad=True are given to the optimizer
         optimizer = torch.optim.AdamW([p for p in model.parameters() if p.requires_grad], lr=lr)
         for _ in range(n_epochs):
@@ -128,8 +164,8 @@ def main():
             if val_loss < best_val_loss:
                 best_val_loss = val_loss
                 # Save everything needed to use the model later, not just the weights
-                torch.save({"model_state": model.state_dict(), "arch": "resnet50", "classes": CLASSES,
-                            "input_size": INPUT_SIZE, "mean": IMAGENET_MEAN, "std": IMAGENET_STD,
+                torch.save({"model_state": model.state_dict(), "arch": args.arch, "classes": CLASSES,
+                            "input_size": input_size, "mean": IMAGENET_MEAN, "std": IMAGENET_STD,
                             "image_dir": args.image_dir,
                             "epoch": epoch, "val_loss": val_loss, "val_acc": val_acc},
                            run_dir / "best.pt")

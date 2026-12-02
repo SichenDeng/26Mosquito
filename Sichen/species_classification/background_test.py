@@ -40,6 +40,11 @@ import torch
 import torch.nn.functional as F
 from PIL import Image, ImageFilter
 
+try:
+    import cv2  # optional: same results, but seconds instead of minutes per image
+except ImportError:
+    cv2 = None
+
 from dataset import IMAGE_DIR, SPLITS_CSV, eval_transform
 from train import load_checkpoint
 
@@ -64,12 +69,27 @@ def to_tensor(array):
 
 def dilate(mask, radius):
     """Grow a boolean mask by `radius` pixels (a max filter over a square window)."""
+    if cv2 is not None:
+        kernel = np.ones((2 * radius + 1, 2 * radius + 1), np.uint8)
+        return cv2.dilate(mask.astype(np.uint8), kernel) > 0
     grown = F.max_pool2d(to_tensor(mask), 2 * radius + 1, stride=1, padding=radius)
     return grown[0, 0].cpu().numpy() > 0
 
 
 def largest_component(mask):
-    """Keep only the largest group of connected True pixels (breadth-first search)."""
+    """Keep only the largest group of connected True pixels (4-connectivity)."""
+    if cv2 is not None:
+        count, labels, stats, _ = cv2.connectedComponentsWithStats(
+            mask.astype(np.uint8), connectivity=4)
+        if count < 2:                      # label 0 is the background
+            return np.zeros_like(mask)
+        biggest = 1 + int(np.argmax(stats[1:, cv2.CC_STAT_AREA]))
+        return labels == biggest
+    return _largest_component_slow(mask)
+
+
+def _largest_component_slow(mask):
+    """Pure-torch/numpy fallback for machines without OpenCV (breadth-first search)."""
     height, width = mask.shape
     seen = np.zeros_like(mask)
     best = []
@@ -95,7 +115,24 @@ def largest_component(mask):
 
 
 def grow_within(seed, allowed):
-    """Grow `seed` one pixel at a time, but only into `allowed` pixels, until it stops changing."""
+    """Grow `seed` into `allowed` until it stops changing.
+
+    That is the same thing as: every 8-connected piece of `allowed` that contains at least one
+    seed pixel. OpenCV gets those pieces in one pass; without it we dilate one pixel at a time,
+    which needs as many rounds as the region is wide.
+    """
+    if cv2 is not None:
+        count, labels = cv2.connectedComponents(allowed.astype(np.uint8), connectivity=8)
+        if count < 2:
+            return np.zeros_like(seed)
+        hit = np.zeros(count, dtype=bool)
+        hit[labels[seed]] = True           # labels touched by a seed pixel
+        hit[0] = False                     # never the background label
+        return hit[labels]
+    return _grow_within_slow(seed, allowed)
+
+
+def _grow_within_slow(seed, allowed):
     current, allowed = to_tensor(seed), to_tensor(allowed)
     while True:
         grown = F.max_pool2d(current, 3, stride=1, padding=1) * allowed
