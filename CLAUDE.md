@@ -9,6 +9,7 @@
 - **汇报材料**：`Sichen/species_classification/results/weekly_summary_2026-11-10.md`（英文一页总结）、`results/slides_outline_2026-11-10.md`（中文幻灯片大纲）；详细数字在 `results/README.md`
 - **2026-12-02 进展**：D 的 Mac 部分做完了（自动标注、检测器、裁剪、多 backbone 框架），见 `results/detect_then_classify_2026-12-02.md`
 - **2026-12-02 续**：用合成方式加入了其他蚊种（Pise）和苍蝇（Ong 2022）→ 检测器在有干扰虫子的图上 mAP50 0.755 → 0.982，真实 Ong 图上无退化
+- **2026-12-02 汇报材料**：`results/slides_outline_2026-12-02.md`（中文幻灯片大纲，讲会议之后的全部改动） + `results/figures_2026-12-02/`（9 张配图，图上文字是英文，可直接贴 PPT）
 - **下一步**：① 在 Windows 上跑 `scripts/compare_backbones.py`（6 组，Mac 要 6–8 小时）；② 完整训练检测器（50 epoch，现在只训了 3 个）；③ A/B 发邮件；④ C 是 test 收尾
 - **和用户的协作方式**：
   - 用中文回答（用户要英文时再用英文）；项目文档（README、汇报材料等）用英文
@@ -55,6 +56,7 @@
 | `scripts/make_synthetic_mixed.py` | 把外部数据集的虫子抠出来贴到 Ong 背景上：蚊子带标注（含 Pise 的 Culex/Anopheles），苍蝇不带标注 → 写进 `yolo_seg/` |
 | `scripts/compare_backbones.py` | 6 组对照：3 个 backbone × 裁剪/抠图裁剪，超参数完全相同；`--dry-run` 只打印命令 |
 | `background_test.py` | 抠图函数（`segment`、`keep_mosquito` 等）+ 去背景实验：`python background_test.py <ckpt> [--split val]` → `runs/<时间>/background_test_<split>/`，6 种改图条件下的 acc/recall/AUC、分数分布、抠图检查图（GPU 上约 2 分钟） |
+| `results/figures_2026-12-02/` | 汇报用配图（9 张，1.8 MB，在 git 里）；生成脚本是一次性的，没有保留 |
 | `results/` | 从 `runs/` 挑出来的结果（不含 `best.pt`），在 git 里；`README.md` 是完整数字，`weekly_summary_2026-11-10.md` 是汇报用总结，`slides_outline_2026-11-10.md` 是中文幻灯片大纲 |
 | `data/splits.csv` | 列为 path, species, specimen_id, split（在 git 里） |
 | `data/processed/ong2021_800/` | 1,200 张 800×600 的图，108 MB（在 git 里，带 README 写明来源和许可） |
@@ -107,7 +109,7 @@
 ## detect-then-classify pipeline（2026-12-02，详见 `results/detect_then_classify_2026-12-02.md`）
 - `train.py` 加了 `--arch`（resnet50 / efficientnet_v2_s / convnext_tiny）、`--input-size`、`--tag`；`load_checkpoint` 按 checkpoint 里的 arch 重建，所以 `evaluate.py` / `predict.py` 不用改
 - 检测器 `yolo11n-seg`，1 个类别 `mosquito`（不分物种，以后加 Culex/Anopheles 不用重训）。Ong val 上 3 个 epoch 就到 mask mAP50 **0.987**
-- 裁剪中位数 **1,744 原始像素** → 384×384，没有一张需要放大。送进网络的蚊子从约 190 px 变成约 310 px，而且是原图的真实细节
+- 裁剪中位数 **1,744 原始像素** → 384×384，没有一张需要放大。送进网络的蚊子长轴从中位数 214 px 变成 310 px（**1.45× 线性，2.1× 像素量**），而且是原图的真实细节。Ong 是特写所以提升有限；蚊子在画面里越小提升越大（占 1/8 画面时整图路线只剩约 79 px）
 - 抠图加了 cv2 快路径（连通域），和原实现逐像素一致，**快约 600 倍**（9.3 秒 → 0.015 秒/张）；原实现保留作回退（Windows conda 没装 OpenCV）
 
 ### 外部数据集（2026-12-02 加入，`data/external/`，不在 git 里）
@@ -211,3 +213,4 @@
 - 2026-12-01：和顾问 + client 开会，整理成 `Sichen/notes/advisor_meeting_2026-12-01.md`；据此改写本文件的下一步（CV 方案转向 YOLO 裁剪 + EfficientNet/ConvNeXt，并优先拿顾问的数据集和模型）
 - 2026-12-02：做完 D 的 Mac 部分（自动标注、检测器、裁剪、多 backbone 框架）；抠图加 cv2 快路径快 600 倍
 - 2026-12-02：加入外部数据集（Ong 2022 蝇类 + Pise 2022 其他蚊种），用合成方式贴到 Ong 背景；检测器对干扰虫子的误检大幅下降
+- 2026-12-02：代码和裁剪图 push 到 GitHub；写 12-02 的幻灯片大纲和 9 张配图；把裁剪带来的分辨率提升改成准确数字（长轴 214 → 310 px，1.45× 线性 / 2.1× 像素，不是原来写的约 190 → 310）

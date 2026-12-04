@@ -12,10 +12,16 @@ untouched.
 A classifier resizes whatever it is given down to its input size. Feeding it the whole frame
 spends almost all of those pixels on empty background:
 
-| | mosquito size reaching the network |
+| | mosquito's long axis reaching the network |
 |---|---|
-| whole 800×600 image → 512×384 input | ~190 px across |
-| crop from the 3280×2464 original → 384×384 input | ~310 px across, and from original pixels |
+| whole 800×600 image → 512×384 input | 214 px (median) |
+| crop from the 3280×2464 original → 384×384 input | 310 px, fixed by construction, from original pixels |
+
+That is **1.45× linear, 2.1× the pixels** on the median mosquito — real but modest, because in
+this dataset the mosquito already fills about half the frame. The gain scales with how small the
+mosquito is in the frame: at 1/8 of the frame width the whole-image path leaves ~79 px and the
+species markings are gone, while the crop path still delivers 310 px. That is the case our own
+device will be in, with several mosquitoes in one wide frame.
 
 The median crop is **1,744 source pixels** on a side (5th–95th percentile 961–2,461), downsampled
 to 384. No crop had to be upscaled, so the 384 px input is filled entirely with real detail.
@@ -108,6 +114,9 @@ Fly specimens are split by individual: 3 of 5 per genus to train, 2 to val.
 
 Unchanged on the original task, much better on frames containing insects it must ignore.
 
+Counted per object over the same 80 synthetic val frames at conf 0.25: **67 → 10** false
+detections and 4 → 2 missed mosquitoes.
+
 ### Is that just the generator's fingerprint?
 
 The synthetic val frames come from the same generator as the synthetic training frames, so some
@@ -170,6 +179,13 @@ with a lower learning rate. A win here means "better under our settings", not "b
 
 **Must run on the Windows RTX 4070.** On the Mac, one head-only epoch took 161 s, so the six runs
 would take 6–8 hours.
+
+## Figures
+
+`figures_2026-12-02/` holds presentation-ready versions of everything above (pipeline diagram,
+resolution comparison, the leg-closing fix, weak labels, detector predictions, how a synthetic
+frame is built, the synthetic gallery with its defects visible, the detector A/B, and the raw-fly
+probe). `slides_outline_2026-12-02.md` is the Chinese slide outline that uses them.
 
 ## Reproducing
 
