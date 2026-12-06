@@ -121,16 +121,23 @@ def main():
     transform = eval_transform(ckpt["input_size"], ckpt["mean"], ckpt["std"])
     with open(SPLITS_CSV) as f:
         rows = [r for r in csv.DictReader(f) if r["split"] == args.split]
-    missing = [r["path"] for r in rows if not (RAW_DIR / r["path"]).exists()]
+
+    # Only the images this run will open have to be present. A preview uses a handful, and the
+    # raw images are 4 GB that live on one machine only, so do not demand the whole split for it.
+    if args.preview:
+        rng = random.Random(0)
+        needed = [r for c in CLASSES for r in rng.sample([r for r in rows if r["species"] == c], args.n_per_class)]
+    else:
+        needed = rows
+    missing = [r["path"] for r in needed if not (RAW_DIR / r["path"]).exists()]
     if missing:
-        raise SystemExit(f"{len(missing)} raw images missing in {RAW_DIR}, e.g. {missing[0]}")
+        raise SystemExit(f"{len(missing)} of the {len(needed)} raw images this run needs are missing "
+                         f"in {RAW_DIR}:\n  " + "\n  ".join(missing[:10]))
 
     out_dir = Path(args.checkpoint).parent / f"blur_resolution_{args.split}"
     out_dir.mkdir(exist_ok=True)
     if args.preview:
-        rng = random.Random(0)
-        chosen = [r for c in CLASSES for r in rng.sample([r for r in rows if r["species"] == c], args.n_per_class)]
-        preview(chosen, model, transform, device, args.widths, args.sigmas, out_dir)
+        preview(needed, model, transform, device, args.widths, args.sigmas, out_dir)
     else:
         raise SystemExit("Full evaluation is the next step; run with --preview for now.")
 

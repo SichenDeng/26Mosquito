@@ -201,6 +201,8 @@
 - **`keep_background` 在大洞中心会填出纯黑块**：它靠模糊周围背景来填，洞比模糊半径大时中心拿不到权重，被 clip 成 0 → 改用 `cv2.inpaint`
 - 做合成数据时，背景板要把原来那只蚊子的 mask **多扩十几像素**再擦，否则淡的腿尖残留下来、又没有标注，等于教模型忽略细腿
 - 截图有黑色 letterbox 边时，抠图会把整张黑边当成最大暗区 → 先裁掉（`detect_on_photo.py --trim-dark`）
+- **`data/splits.csv` 是 CRLF 行尾**：在 shell 里用 `awk -F, '$4=="val"'` 筛选永远匹配不到（`$4` 实际是 `val\r`），Python 的 `csv` 模块会自动去掉 `\r`，所以训练脚本一直没暴露这个问题 → 先 `tr -d '\r' < data/splits.csv | awk ...`
+- `python -I`（isolated 模式）会把脚本自己所在目录从 `sys.path` 里移掉，所以 `blur_resolution_test.py` 这种 import 同目录模块（`background_test`）的脚本不能加 `-I`
 - **整图直接进分类网络会浪费分辨率**：网络内部 downsample 到约 300×300，蚊子本身只剩约 25×20 px，物种级的细节（胸部花纹）就没了 → 必须先检测裁剪再分类（顾问 2026-12-01）
 
 ## 更新日志
@@ -215,3 +217,4 @@
 - 2026-12-02：做完 D 的 Mac 部分（自动标注、检测器、裁剪、多 backbone 框架）；抠图加 cv2 快路径快 600 倍
 - 2026-12-02：加入外部数据集（Ong 2022 蝇类 + Pise 2022 其他蚊种），用合成方式贴到 Ong 背景；检测器对干扰虫子的误检大幅下降
 - 2026-12-02：代码和裁剪图 push 到 GitHub；写 12-02 的幻灯片大纲和 9 张配图；把裁剪带来的分辨率提升改成准确数字（长轴 214 → 310 px，1.45× 线性 / 2.1× 像素，不是原来写的约 190 → 310）
+- 2026-12-06：Windows 要跑模糊/分辨率测试但没有原图也没有 Kaggle token → Mac 导出两个 zip（`val_raw_preview.zip` 44 MB / `val_raw.zip` 726 MB，都不进 git）；`blur_resolution_test.py` 改成只检查这次真正要打开的图，`--preview` 用 44 MB 的包就够；发现 `splits.csv` 的 CRLF 坑。完整测试建议改在 Mac 上跑（`best.pt` 94 MB 往东 < 原图 726 MB 往西），见 `HANDOFF.md`

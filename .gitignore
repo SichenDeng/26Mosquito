@@ -14,3 +14,6 @@ runs_detector/
 
 # external datasets (other species / other insects), re-downloadable
 **/data/external/
+
+# image bundles handed between the two machines by USB / cloud drive, never through git
+*.zip
