@@ -11,6 +11,7 @@
 - **2026-12-02 续**：用合成方式加入了其他蚊种（Pise）和苍蝇（Ong 2022）→ 检测器在有干扰虫子的图上 mAP50 0.755 → 0.982，真实 Ong 图上无退化
 - **2026-12-02 汇报材料**：`results/slides_outline_2026-12-02.md`（中文幻灯片大纲，讲会议之后的全部改动） + `results/figures_2026-12-02/`（9 张配图，图上文字是英文，可直接贴 PPT）
 - **下一步**：① 在 Windows 上跑 `scripts/compare_backbones.py`（6 组，Mac 要 6–8 小时）；② 完整训练检测器（50 epoch，现在只训了 3 个）；③ A/B 发邮件；④ C 是 test 收尾
+- **Win ↔ Mac 通讯**：`Sichen/species_classification/HANDOFF.md`，开新对话时先 `git pull` 再看里面有没有给本机的请求
 - **和用户的协作方式**：
   - 用中文回答（用户要英文时再用英文）；项目文档（README、汇报材料等）用英文
   - 一步一步带着做，讲清楚原理；不要一次生成一整套复杂代码

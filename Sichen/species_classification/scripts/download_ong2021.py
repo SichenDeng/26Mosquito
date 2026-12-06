@@ -5,8 +5,11 @@ The _90/_180/_270 folders are rotated copies of the same photos, so we skip them
 and do rotation as augmentation at training time instead.
 
 Token: set the environment variable KAGGLE_API_TOKEN, or save the token to ~/.kaggle/access_token.
-Usage:  python download_ong2021.py [output_dir]   (default: ../data/raw/ong2021)
+Usage:  python download_ong2021.py [output_dir] [--split val]   (default: ../data/raw/ong2021)
+  --split  only download the images of one split in data/splits.csv (e.g. the 180 val images)
 """
+import argparse
+import csv
 import io
 import json
 import os
@@ -82,11 +85,19 @@ def download_one(name, out_dir, token):
 
 
 def main():
-    default_out = Path(__file__).resolve().parent.parent / "data" / "raw" / "ong2021"
-    out_dir = Path(sys.argv[1]) if len(sys.argv) > 1 else default_out
+    root = Path(__file__).resolve().parent.parent
+    parser = argparse.ArgumentParser()
+    parser.add_argument("out_dir", nargs="?", default=root / "data" / "raw" / "ong2021", type=Path)
+    parser.add_argument("--split", help="only download this split of data/splits.csv")
+    args = parser.parse_args()
+    out_dir = args.out_dir
     token = load_token()
 
     wanted = [n for n in list_files() if Path(n).parent.name in KEEP_FOLDERS]
+    if args.split:
+        with open(root / "data" / "splits.csv") as f:
+            keep = {r["path"] for r in csv.DictReader(f) if r["split"] == args.split}
+        wanted = [n for n in wanted if "/".join(Path(n).parts[-2:]) in keep]
     print(f"{len(wanted)} files to download into {out_dir}")
 
     done = 0
