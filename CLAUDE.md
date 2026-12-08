@@ -51,7 +51,7 @@
 | `predict.py` | `python predict.py <ckpt> <图片或文件夹...> [--out x.csv]`（对抠图模型要先传抠好的图） |
 | `gradcam.py` | `python gradcam.py <ckpt> [--split test] [--n 8] [--layer layer4]` → `runs/<时间>/gradcam_<split>_<layer>/`（需要先跑 evaluate.py） |
 | `scripts/make_yolo_labels.py` | 用抠图自动生成 YOLO 分割标注（弱标注，无需手标）→ `data/processed/yolo_seg/`，约 1.5 分钟，要 OpenCV |
-| `scripts/make_crops.py` | 从**原图**按框裁剪 → `ong2021_crops/`（43 MB）和 `ong2021_crops_masked/`（20 MB），384×384；要 `data/raw/`（只有 Mac 有） |
+| `scripts/make_crops.py` | 从**原图**按框裁剪 → `ong2021_crops/`（43 MB）和 `ong2021_crops_masked/`（20 MB），384×384；要 `data/raw/` |
 | `scripts/train_detector.py` | 训 YOLO 分割检测器 → `runs_detector/<name>/`（不在 git 里） |
 | `scripts/detect_on_photo.py` | 把检测器跑在任意照片上并画出结果（`--trim-dark` 去截图黑边） |
 | `scripts/make_synthetic_mixed.py` | 把外部数据集的虫子抠出来贴到 Ong 背景上：蚊子带标注（含 Pise 的 Culex/Anopheles），苍蝇不带标注 → 写进 `yolo_seg/` |
@@ -62,7 +62,7 @@
 | `data/splits.csv` | 列为 path, species, specimen_id, split（在 git 里） |
 | `data/processed/ong2021_800/` | 1,200 张 800×600 的图，108 MB（在 git 里，带 README 写明来源和许可） |
 | `data/processed/ong2021_800_masked*/` | 抠图后的图（不在 git 里，可以用脚本重新生成）。`_masked` 是旧版 8 px 边框，`_masked_tight` 是现在用的 |
-| `data/raw/ong2021/` | 原图，4.5 GB（**不在 git 里**，只在 Mac 上有） |
+| `data/raw/ong2021/` | 原图，4.5 GB（**不在 git 里**；Mac 和 Windows 都有，用 `scripts/download_ong2021.py` 从 Kaggle 下载，需要 token，`--split val` 只下 val） |
 | `runs/` | 训练输出（不在 git 里，`best.pt` 约 94 MB，只在 Windows 上） |
 
 `Sichen/notes/` 放会议记录等文字材料（在 git 里），目前有 `advisor_meeting_2026-12-01.md`。
