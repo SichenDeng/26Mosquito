@@ -30,11 +30,21 @@ Needs the raw images in data/raw/ong2021/ (scripts/download_ong2021.py --split v
   python blur_resolution_test.py runs/<run>/best.pt --preview         previews of 4 images, ~2 min
   python blur_resolution_test.py runs/<run>/best.pt                   full grid (resumes if stopped)
   python blur_resolution_test.py runs/<run>/best.pt --summarize-only  redo tables/figures only
+  python blur_resolution_test.py runs/<run>/best.pt --tag low --widths 240 160 120 80 --sigmas 0 2 4 8
+                                                    extra low widths, in their own folder; the report
+                                                    in the main folder combines all of them
 Writes into runs/<run>/blur_resolution_<split>/:
   predictions.csv        one row per image x width x sigma x variant
   summary.csv            one row per width x sigma x variant
   heatmap.png            accuracy and worse-class recall over width x sigma, both variants
   blur_full_res_*.jpg    what the blur looks like at full resolution, centred on the body
+  thorax_length.csv        thorax length per image, raw px (legs, wings, abdomen eroded away)
+  ci_vs_resolution_*.png accuracy with 95 % CI vs pixels across the thorax, one line per sigma
+  lower_bounds.txt       per sigma: the lowest width that is confirmed, there and at every higher width
+
+Lower bound: the answer to "how low can the camera resolution go", in pixels across the mosquito thorax,
+so it carries over to any field of view: required image width = thorax px x (FOV width / thorax length).
+It only holds for the model tested; the crop-based pipeline must be measured again.
 """
 import argparse
 import csv
@@ -49,7 +59,7 @@ import numpy as np
 import torch
 from PIL import Image, ImageFilter
 
-from background_test import dilate, keep_mosquito, mosquito_mask, segment
+from background_test import dilate, keep_mosquito, largest_component, mosquito_mask, segment
 from dataset import CLASSES, ROOT, SPLITS_CSV, eval_transform
 from train import get_device, load_checkpoint
 
@@ -184,13 +194,14 @@ def evaluate_grid(rows, model, transform, device, widths, sigmas, csv_path):
                   flush=True)
 
 
-def summarize(csv_path, out_dir):
-    """summary.csv + metrics.txt from predictions.csv."""
+def summarize(csv_paths, out_dir):
+    """summary.csv from one or more predictions.csv files (same condition in two files: rows are pooled)."""
     groups = {}
-    with open(csv_path) as f:
-        for r in csv.DictReader(f):
-            key = (int(r["width"]), float(r["sigma_raw_px"]), r["variant"])
-            groups.setdefault(key, []).append(r)
+    for csv_path in csv_paths:
+        with open(csv_path) as f:
+            for r in csv.DictReader(f):
+                key = (int(r["width"]), float(r["sigma_raw_px"]), r["variant"])
+                groups.setdefault(key, []).append(r)
 
     rng = np.random.default_rng(0)
     summary = []
@@ -283,6 +294,125 @@ def body_centre(image):
     return PIPELINE_SIZE[0] / 2, PIPELINE_SIZE[1] / 2
 
 
+BODY_ERODE = 5  # px at 800 wide: removes legs, antennae, wings and the slim abdomen; the thorax is left
+
+
+def thorax_length_raw_px(row):
+    """Thorax length in RAW pixels: erode the mosquito until only the thorax (its thickest part) is left,
+    keep the largest piece, and measure it along its main axis (plus what the erosion took off both ends).
+    The thorax barely changes with pose (unlike legs), carries the species patterns, and is measured
+    on the image itself, so it does not depend on the field-of-view estimate."""
+    raw = Image.open(RAW_DIR / row["path"]).convert("RGB")
+    core = segment(to_pipeline_size(raw))[0]
+    body = largest_component(~dilate(~core, BODY_ERODE))
+    if not body.any():
+        body = core
+    ys, xs = np.nonzero(body)
+    points = np.stack([xs, ys], axis=1).astype(float)
+    points -= points.mean(axis=0)
+    axis = np.linalg.svd(points, full_matrices=False)[2][0]  # direction of largest spread
+    along = points @ axis
+    return (along.max() - along.min() + 2 * BODY_ERODE) * raw.width / PIPELINE_SIZE[0]
+
+
+def load_thorax_lengths(rows, out_dir):
+    """{path: thorax length in raw px}, cached in thorax_length.csv (shared by all tags of one split)."""
+    path = out_dir / "thorax_length.csv"
+    lengths = {}
+    if path.exists():
+        with open(path) as f:
+            lengths = {r["path"]: float(r["thorax_length_raw_px"]) for r in csv.DictReader(f)}
+    missing = [r for r in rows if r["path"] not in lengths]
+    if missing:
+        for r in missing:
+            lengths[r["path"]] = thorax_length_raw_px(r)
+        with open(path, "w", newline="") as f:
+            writer = csv.writer(f)
+            writer.writerow(["path", "thorax_length_raw_px"])
+            writer.writerows((k, f"{v:.1f}") for k, v in sorted(lengths.items()))
+        print("wrote", path)
+    return lengths
+
+
+def lower_bounds(summary, variant):
+    """For each sigma: the lowest width such that it and every higher width tested are 'confirmed'."""
+    bounds = {}
+    for sigma in sorted({s["sigma_raw_px"] for s in summary}):
+        cells = sorted((s for s in summary if s["variant"] == variant and s["sigma_raw_px"] == sigma),
+                       key=lambda s: -s["width"])
+        bound = None
+        for s in cells:
+            if s["label"] != "confirmed":
+                break
+            bound = s["width"]
+        bounds[sigma] = bound
+    return bounds
+
+
+def save_ci_plot(summary, median_thorax_px, path, variant="end_to_end"):
+    """Accuracy vs pixels across the thorax, one line per sigma, 95 % CI (by mosquito) shaded.
+    The x axis is the median thorax length in pixels at each width (same field of view)."""
+    sigmas = sorted({s["sigma_raw_px"] for s in summary if s["variant"] == variant})
+    bounds = lower_bounds(summary, variant)
+    colors = plt.get_cmap("viridis")(np.linspace(0, 0.9, len(sigmas)))
+    fig, ax = plt.subplots(figsize=(9, 5.5))
+    for sigma, color in zip(sigmas, colors):
+        cells = sorted((s for s in summary if s["variant"] == variant and s["sigma_raw_px"] == sigma),
+                       key=lambda s: s["width"])
+        x = [median_thorax_px * s["width"] / 3280 for s in cells]
+        ax.plot(x, [s["accuracy"] for s in cells], "-o", color=color, lw=2, ms=5,
+                label=f"sigma {sigma:g} raw px (~{sigma * ESTIMATED_FOV_MM * 1000 / 3280:.0f} um est.)")
+        ax.fill_between(x, [s["ci_low"] for s in cells], [s["ci_high"] for s in cells], color=color, alpha=0.12)
+        if bounds[sigma] is not None:
+            bx = median_thorax_px * bounds[sigma] / 3280
+            ax.plot([bx], [next(s["accuracy"] for s in cells if s["width"] == bounds[sigma])], marker="*",
+                    ms=15, color=color, markeredgecolor="black", zorder=5)
+    ax.axhline(TARGET, color="#b22222", lw=1, ls="--", label="70% target (SR-5)")
+    ax.axhline(0.5, color="gray", lw=1, ls=":", label="chance")
+    ax.set_xscale("log")
+    widths = sorted({s["width"] for s in summary})
+    ax.set_xticks([median_thorax_px * w / 3280 for w in widths],
+                  [f"{median_thorax_px * w / 3280:.0f}\n({w})" for w in widths], fontsize=8)
+    ax.minorticks_off()
+    ax.set_xlabel("median thorax length in pixels   (image width in px, same field of view)")
+    ax.set_ylabel("val accuracy, 95% CI by mosquito")
+    ax.set_ylim(0.3, 1.02)
+    ax.grid(alpha=0.25)
+    ax.legend(fontsize=8, loc="lower right")
+    ax.set_title(f"{variant}: star = lowest resolution that is confirmed (CI low and both recalls >= 70%)\n"
+                 "at that width and every higher one", fontsize=10)
+    fig.tight_layout()
+    fig.savefig(path, dpi=130)
+    plt.close(fig)
+    print("wrote", path)
+
+
+def write_lower_bounds(summary, median_thorax_px, path):
+    lines = [f"median thorax length at full width (3280 px): {median_thorax_px:.0f} raw px",
+             "lowest confirmed width per sigma (it and all higher widths: CI low >= 70% and both recalls >= 70%)", ""]
+    for variant in VARIANTS:
+        lines.append(variant)
+        for sigma, bound in lower_bounds(summary, variant).items():
+            where = "none tested" if bound is None else f"{bound} px wide = ~{median_thorax_px * bound / 3280:.0f} px thorax length"
+            lines.append(f"  sigma {sigma:>4g} raw px: {where}")
+        lines.append("")
+    lines.append("If the lowest width tested is confirmed, the true lower bound is lower still: extend --widths.")
+    Path(path).write_text("\n".join(lines))
+    print("\n".join(lines))
+
+
+def report(rows, out_dirs, out_dir):
+    """Summary of one or more prediction folders (e.g. the main grid plus a low-width extension)."""
+    csv_paths = [d / "predictions.csv" for d in out_dirs if (d / "predictions.csv").exists()]
+    summary = summarize(csv_paths, out_dir)
+    save_heatmap(summary, out_dir / "heatmap.png")
+    lengths = load_thorax_lengths(rows, out_dirs[0])
+    median_thorax_px = float(np.median(list(lengths.values())))
+    for variant in VARIANTS:
+        save_ci_plot(summary, median_thorax_px, out_dir / f"ci_vs_resolution_{variant}.png", variant)
+    write_lower_bounds(summary, median_thorax_px, out_dir / "lower_bounds.txt")
+
+
 def save_blur_figure(row, sigmas, out_dir, crop=1000):
     """The blur itself, at full resolution and without masking, in a crop centred on the body."""
     raw = Image.open(RAW_DIR / row["path"]).convert("RGB")
@@ -309,6 +439,8 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("checkpoint")
     parser.add_argument("--split", default="val")
+    parser.add_argument("--tag", help="write predictions to blur_resolution_<split>_<tag>/ (e.g. an extra grid); "
+                        "the report always combines the main folder and every tagged one")
     parser.add_argument("--preview", action="store_true", help="only write preview figures")
     parser.add_argument("--n-per-class", type=int, default=2, help="preview images per species")
     parser.add_argument("--widths", type=int, nargs="+", default=DEFAULT_WIDTHS)
@@ -318,10 +450,16 @@ def main():
     args = parser.parse_args()
     sigmas = args.sigmas or (PREVIEW_SIGMAS if args.preview else DEFAULT_SIGMAS)
 
-    out_dir = Path(args.checkpoint).parent / f"blur_resolution_{args.split}"
+    run_dir = Path(args.checkpoint).parent
+    main_dir = run_dir / f"blur_resolution_{args.split}"
+    out_dir = run_dir / f"blur_resolution_{args.split}_{args.tag}" if args.tag else main_dir
     out_dir.mkdir(exist_ok=True)
+    main_dir.mkdir(exist_ok=True)
+    all_dirs = [main_dir] + sorted(run_dir.glob(f"blur_resolution_{args.split}_*"))
+    with open(SPLITS_CSV) as f:
+        split_rows = [r for r in csv.DictReader(f) if r["split"] == args.split]
     if args.summarize_only:
-        save_heatmap(summarize(out_dir / "predictions.csv", out_dir), out_dir / "heatmap.png")
+        report(split_rows, all_dirs, main_dir)
         return
 
     device = get_device()
@@ -345,12 +483,13 @@ def main():
     if args.preview:
         preview(needed, model, transform, device, args.widths, sigmas, out_dir)
         return
-    for name in ("albopictus19b.jpg", "aegypti33c.jpg"):  # one per species, both used in the previews
-        example = next((r for r in rows if r["path"].endswith(name)), None)
-        if example:
-            save_blur_figure(example, [0, 2, 4, 8, 16, 24], out_dir)
+    if not args.tag:
+        for name in ("albopictus19b.jpg", "aegypti33c.jpg"):  # one per species, both used in the previews
+            example = next((r for r in rows if r["path"].endswith(name)), None)
+            if example:
+                save_blur_figure(example, [0, 2, 4, 8, 16, 24], out_dir)
     evaluate_grid(rows, model, transform, device, args.widths, sigmas, out_dir / "predictions.csv")
-    save_heatmap(summarize(out_dir / "predictions.csv", out_dir), out_dir / "heatmap.png")
+    report(split_rows, all_dirs, main_dir)
 
 
 if __name__ == "__main__":

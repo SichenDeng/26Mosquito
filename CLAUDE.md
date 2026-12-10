@@ -10,6 +10,7 @@
 - **2026-12-02 进展**：D 的 Mac 部分做完了（自动标注、检测器、裁剪、多 backbone 框架），见 `results/detect_then_classify_2026-12-02.md`
 - **2026-12-02 续**：用合成方式加入了其他蚊种（Pise）和苍蝇（Ong 2022）→ 检测器在有干扰虫子的图上 mAP50 0.755 → 0.982，真实 Ong 图上无退化
 - **2026-12-02 汇报材料**：`results/slides_outline_2026-12-02.md`（中文幻灯片大纲，讲会议之后的全部改动） + `results/figures_2026-12-02/`（9 张配图，图上文字是英文，可直接贴 PPT）
+- **2026-12-08 模糊/分辨率测试**（旧整图模型，val）：分辨率下限约 36 px 胸部长度（320 px 宽，约 11 px/mm 估算）；模糊比分辨率更要命（σ ≥ 8 原图像素任何分辨率都不达标）。结果和说明见 `results/blur_resolution_2026-12-08/README.md`；给负责选相机的队友的网页是同目录的 `camera_resolution_floor.html`（也发布成了 claude.ai artifact）。相机候选：ELP IMX577 + 5–50 mm 可调光圈（推荐，F5.6，待确认最近对焦距离） vs ELP IMX317 3.6 mm（景深不够）。chamber 2 × 3.44 in、深 0.7 in，蚊子可能在任何深度
 - **下一步**：① 在 Windows 上跑 `scripts/compare_backbones.py`（6 组，Mac 要 6–8 小时）；② 完整训练检测器（50 epoch，现在只训了 3 个）；③ A/B 发邮件；④ C 是 test 收尾
 - **Win ↔ Mac 通讯**：`Sichen/species_classification/HANDOFF.md`，开新对话时先 `git pull` 再看里面有没有给本机的请求
 - **和用户的协作方式**：
@@ -218,3 +219,4 @@
 - 2026-12-02：加入外部数据集（Ong 2022 蝇类 + Pise 2022 其他蚊种），用合成方式贴到 Ong 背景；检测器对干扰虫子的误检大幅下降
 - 2026-12-02：代码和裁剪图 push 到 GitHub；写 12-02 的幻灯片大纲和 9 张配图；把裁剪带来的分辨率提升改成准确数字（长轴 214 → 310 px，1.45× 线性 / 2.1× 像素，不是原来写的约 190 → 310）
 - 2026-12-06：Windows 要跑模糊/分辨率测试但没有原图也没有 Kaggle token → Mac 导出两个 zip（`val_raw_preview.zip` 44 MB / `val_raw.zip` 726 MB，都不进 git）；`blur_resolution_test.py` 改成只检查这次真正要打开的图，`--preview` 用 44 MB 的包就够；发现 `splits.csv` 的 CRLF 坑。完整测试建议改在 Mac 上跑（`best.pt` 94 MB 往东 < 原图 726 MB 往西），见 `HANDOFF.md`
+- 2026-12-08：Windows 自己从 Kaggle 下载了全部原图（HANDOFF 里请 Mac 跑的请求取消）；`blur_resolution_test.py` 完成完整网格（7 宽度 × 10 σ × 2 种 mask）+ 低分辨率补扫 + 按胸部像素算下限 + 置信区间图；整理到 `results/blur_resolution_2026-12-08/`；根据 chamber 尺寸比较两款 ELP 相机

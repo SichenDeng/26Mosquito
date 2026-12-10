@@ -1,0 +1,28 @@
+median thorax length at full width (3280 px): 374 raw px
+lowest confirmed width per sigma (it and all higher widths: CI low >= 70% and both recalls >= 70%)
+
+end_to_end
+  sigma    0 raw px: 240 px wide = ~27 px thorax length
+  sigma    1 raw px: 320 px wide = ~36 px thorax length
+  sigma    2 raw px: 240 px wide = ~27 px thorax length
+  sigma    3 raw px: 320 px wide = ~36 px thorax length
+  sigma    4 raw px: 320 px wide = ~36 px thorax length
+  sigma    6 raw px: 3280 px wide = ~374 px thorax length
+  sigma    8 raw px: none tested
+  sigma   12 raw px: none tested
+  sigma   16 raw px: none tested
+  sigma   24 raw px: none tested
+
+sharp_mask
+  sigma    0 raw px: 240 px wide = ~27 px thorax length
+  sigma    1 raw px: 320 px wide = ~36 px thorax length
+  sigma    2 raw px: 240 px wide = ~27 px thorax length
+  sigma    3 raw px: 320 px wide = ~36 px thorax length
+  sigma    4 raw px: 320 px wide = ~36 px thorax length
+  sigma    6 raw px: 480 px wide = ~55 px thorax length
+  sigma    8 raw px: none tested
+  sigma   12 raw px: none tested
+  sigma   16 raw px: none tested
+  sigma   24 raw px: none tested
+
+If the lowest width tested is confirmed, the true lower bound is lower still: extend --widths.
